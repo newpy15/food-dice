@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>음식 주사위</title>
+<meta name="claude:search" content="휴대폰에서 쓰는 오늘의 메뉴 추천 주사위입니다. 나무 상자에 3D 주사위를 던지면 벽에 튕기며 굴러가고, 멈추면 주사위가 확대됩니다. 주사위 면은 1~6 숫자이고 메뉴 이름은 굴린 뒤 공개됩니다. 하루 두 번 던지며 설정에서 무제한으로 바꿀 수 있습니다. 휴대폰을 흔들어 던질 수도 있고, 고민 중인 메뉴만 적어 그중에서 고르거나, 빈 번호를 추천으로 채울 수 있습니다. 점심·저녁·야식·간식, 기분 태그, 지역 날씨, 못 먹는 음식을 설정할 수 있습니다. ">
+<style>
+/* 하나의 세계: 햇살 드는 밝은 원목 식탁, 상추 초록 포인트. 단일 테마 */
+:root{color-scheme:light;--bg:#2f7a55;--bg2:#fbefd9;--die:#fffaf0;--ink:#3a2a1c;--sub:#7a6a58;--on:#fffaf0;--gold:#f29a1f;--line:#eddfc6;
+--disp:'Black Han Sans','Apple SD Gothic Neo',sans-serif;--body:'Gowun Dodum','Apple SD Gothic Neo',system-ui,sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg2);color:var(--ink);font:16px/1.5 var(--body);word-break:keep-all;overflow:hidden}
+button,input{font:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gowun+Dodum&display=swap">
+</head><body>
+<style>
+#app{position:relative;height:100%;max-width:480px;margin:auto;display:flex;flex-direction:column;background:#f3e3c6;
+padding:calc(14px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom));overflow:hidden}
+#stage{position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:none;touch-action:none;display:block}
+#stage canvas{display:block}
+#stage:focus-visible{outline-offset:-6px}
+header,#result,#open{position:relative;z-index:1}
+/* 확대해도 글자가 읽히도록 위아래를 옅게 덮음 */
+#app::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#fbefd9e0 0,#fbefd900 80px,#fbefd900 calc(100% - 250px),#fbefd9e6 calc(100% - 150px))}
+header{display:flex;justify-content:space-between;align-items:center;pointer-events:none;text-shadow:0 0 8px #fff6e6}
+h1{font:400 24px var(--disp);margin:0}
+#left{display:flex;gap:6px;align-items:center;font-size:13px}
+#left i{width:12px;height:12px;border-radius:50%;border:2px solid var(--bg)}#left i.on{background:var(--bg)}
+#result{margin-top:auto;min-height:126px;text-align:center;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;pointer-events:none;text-shadow:0 0 8px #fff6e6,0 0 3px #fff6e6}
+#msg{margin:0;font-size:17px}#msg b{display:block;font:400 32px var(--disp);color:#1f5c3f}
+#msg small{display:block;font-size:13px;color:var(--sub)}
+#links{display:flex;gap:8px;justify-content:center}
+#links a{pointer-events:auto;color:var(--on);text-decoration:none;text-shadow:none;background:var(--bg);box-shadow:0 3px 10px #6b421f40;border-radius:99px;padding:10px 14px;font-size:14px}
+#open{width:100%;min-height:54px;flex:none;border:0;border-radius:16px;background:var(--die);color:var(--ink);padding:10px 16px;display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:10px;box-shadow:0 6px 18px #6b421f40}
+#sum{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--sub);font-size:14px;min-width:0}#open strong{white-space:nowrap}
+</style>
+<div id="app">
+<button id="stage" aria-label="주사위 던지기"></button>
+<header><h1>음식 주사위</h1><div id="left"></div></header>
+<div id="result" aria-live="polite"><p id="msg">주사위를 눌러 던져요</p><div id="links"></div></div>
+<button id="open" aria-haspopup="dialog"><strong>태그 설정</strong><span id="sum"></span></button>
+
+<style>
+#veil{position:fixed;inset:0;background:#3a2a1c66;z-index:2;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .3s,visibility 0s .3s}
+#veil.show{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .3s}
+#sheet{position:absolute;left:0;right:0;bottom:0;max-height:85%;overflow-y:auto;z-index:3;background:var(--die);color:var(--ink);border-radius:24px 24px 0 0;padding:0 20px calc(20px + env(safe-area-inset-bottom));overscroll-behavior:contain;
+transform:translateY(105%);visibility:hidden;transition:transform .3s cubic-bezier(.4,0,.8,.4),visibility 0s .3s}
+#sheet.show{transform:none;visibility:visible;transition:transform .42s cubic-bezier(.2,.9,.25,1)}
+#sheet:focus{outline:none}
+#grab{position:sticky;top:0;z-index:1;background:var(--die);margin:0 -20px 6px;padding:10px 12px 0 20px;touch-action:none;cursor:grab}
+#grab i{display:block;width:44px;height:5px;border-radius:9px;background:var(--line);margin:0 auto 2px}
+#grab div{display:flex;justify-content:space-between;align-items:center}#grab h2{margin:0}
+#x{width:44px;height:44px;border:0;border-radius:50%;background:none;color:var(--ink);font-size:20px}
+#sheet h2{font:400 18px var(--disp);margin:0 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.chips button{transition:transform .15s,background-color .2s,border-color .2s,color .2s;min-height:44px;padding:8px 16px;border-radius:99px;border:2px solid var(--line);background:none;color:var(--ink)}
+.chips button[aria-pressed=true]{background:var(--bg);border-color:var(--bg);color:var(--on)}
+.chips button:active,#done:active,#x:active,#open:active{transform:scale(.93)}
+.chips button[aria-pressed=true]{animation:pop .3s}
+@keyframes pop{45%{transform:scale(1.08)}}
+#done,#open,#x{transition:transform .15s}
+#mi label{display:flex;align-items:center;gap:10px;margin-bottom:8px;white-space:nowrap}
+#mi input{flex:1;min-width:0;padding:11px 12px;border-radius:12px;border:2px solid var(--line);background:#fff;color:var(--ink);font-size:16px}
+#mine{margin-bottom:16px}
+#fl{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}#fill{width:22px;height:22px;accent-color:var(--bg)}
+#fx{width:100%;padding:12px;border-radius:12px;border:2px solid var(--line);background:#fff;color:var(--ink);font-size:16px}
+#note{font-size:13px;color:var(--sub);margin:6px 0 16px}
+#done{width:100%;min-height:52px;border:0;border-radius:14px;background:var(--bg);color:var(--on);font-weight:700}
+</style>
+<div id="veil"></div>
+<div id="sheet" role="dialog" aria-modal="true" aria-label="태그 설정" tabindex="-1">
+ <div id="grab"><i></i><div><h2>태그 설정</h2><button id="x" aria-label="닫기">✕</button></div></div>
+ <h2>언제 먹어요?</h2><div class="chips" id="fm"></div>
+ <h2>오늘의 기분</h2><div class="chips" id="ft"></div>
+ <h2>오늘 날씨</h2><div class="chips" id="fw"></div>
+ <p id="off" hidden style="margin:-10px 0 20px;font-size:13px;color:var(--sub)">이 주소에서는 지역 날씨와 흔들어 던지기를 쓸 수 없어요. 클로드 링크가 아닌 배포한 주소를 휴대폰에서 열면 나타나요.</p>
+ <div id="auto" hidden style="margin:-10px 0 20px;font-size:13px;color:var(--sub)">
+  <label for="rg">지역을 고르면 지금 날씨를 가져와요</label>
+  <select id="rg" style="display:block;width:100%;margin:6px 0;padding:12px;border-radius:12px;border:2px solid var(--line);background:#fff;color:var(--ink);font:16px var(--body)"></select>
+  <span id="ws" aria-live="polite"></span> <a href="https://open-meteo.com/" target="_blank" rel="noopener" style="color:inherit">날씨 데이터: Open-Meteo.com</a>
+ </div>
+ <h2><label for="fx">못 먹는 음식</label></h2><input id="fx" placeholder="예: 해물, 돼지, 면">
+ <p id="note">쉼표로 구분해요. 재료는 대표적인 것만 걸러지니, 알레르기가 있으면 가게에 꼭 확인하세요.</p>
+ <div id="mine"><h2>꼭 넣고 싶은 메뉴</h2><p style="margin:-4px 0 10px;font-size:13px;color:var(--sub)">고민 중인 메뉴만 적으면 그중에서만 나와요. 하나도 안 적으면 6개를 추천해요.</p><div id="mi"></div><label id="fl"><input type="checkbox" id="fill"> 빈 번호를 추천 메뉴로 채우기</label></div>
+ <h2>던지는 횟수</h2><div class="chips" id="lm"></div>
+ <div id="sh" hidden><h2>던지는 방법</h2><div class="chips" style="margin-bottom:6px"><button id="sb" aria-pressed="false">휴대폰 흔들어서 던지기</button></div><p id="sm" style="margin:0 0 16px;font-size:13px;color:var(--sub)" aria-live="polite"></p></div>
+ <button id="done">이대로 주사위 만들기</button>
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+<script>
+const $=i=>document.getElementById(i);const el=(t,x)=>{const n=document.createElement(t);if(x!=null)n.textContent=x;return n};
+const FM=[["김치찌개", ["얼큰", "국물", "든든"], "돼지"], ["된장찌개", ["담백", "국물"], "채소"], ["순두부찌개", ["얼큰", "국물"], "해물"], ["부대찌개", ["얼큰", "국물", "든든", "술안주"], "돼지"], ["감자탕", ["얼큰", "국물", "든든", "술안주"], "돼지"], ["해장국", ["얼큰", "국물"], "소"], ["육개장", ["얼큰", "국물", "든든"], "소"], ["칼국수", ["담백", "국물"], "면"], ["수제비", ["담백", "국물"], "면"], ["설렁탕", ["담백", "국물", "든든"], "소"], ["삼계탕", ["담백", "국물", "든든"], "닭"], ["갈비탕", ["담백", "국물", "든든"], "소"], ["곰탕", ["담백", "국물"], "소"], ["순댓국", ["든든", "국물", "술안주"], "돼지"], ["콩나물국밥", ["얼큰", "국물", "깔끔"], "밥"], ["알탕", ["얼큰", "국물", "술안주"], "해물"], ["냉면", ["시원", "깔끔"], "면"], ["콩국수", ["시원", "담백", "고소"], "면"], ["막국수", ["시원", "깔끔"], "면"], ["초계국수", ["시원", "깔끔", "가벼움"], "닭"], ["냉모밀", ["시원", "깔끔", "가벼움"], "면"], ["비빔밥", ["담백", "깔끔", "든든"], "밥"], ["김치볶음밥", ["든든", "얼큰"], "밥"], ["제육볶음", ["매운", "든든", "술안주"], "돼지"], ["닭갈비", ["매운", "든든", "술안주"], "닭"], ["불닭", ["매운", "술안주"], "닭"], ["떡볶이", ["매운", "달콤"], "분식"], ["쭈꾸미볶음", ["매운", "술안주"], "해물"], ["낙지볶음", ["매운", "술안주"], "해물"], ["닭볶음탕", ["매운", "든든"], "닭"], ["찜닭", ["달콤", "든든"], "닭"], ["매운 갈비찜", ["매운", "든든"], "소"], ["치킨", ["고소", "술안주", "든든"], "닭"], ["족발", ["술안주", "든든"], "돼지"], ["보쌈", ["담백", "술안주", "든든"], "돼지"], ["삼겹살", ["고소", "술안주", "든든"], "돼지"], ["곱창", ["술안주", "고소", "든든"], "소"], ["양꼬치", ["술안주", "고소"], "양"], ["회", ["깔끔", "술안주"], "해물"], ["초밥", ["깔끔", "가벼움"], "해물"], ["모듬전", ["고소", "술안주"], "전"], ["파전", ["고소", "술안주"], "해물"], ["김치전", ["고소", "술안주", "매운"], "전"], ["두부김치", ["담백", "술안주"], "돼지"], ["어묵탕", ["담백", "국물", "술안주"], "해물"], ["골뱅이무침", ["매운", "술안주", "시원"], "해물"], ["샤브샤브", ["담백", "깔끔", "국물"], "소"], ["닭한마리", ["담백", "국물", "든든"], "닭"], ["쌀국수", ["담백", "국물", "깔끔"], "면"], ["마라탕", ["얼큰", "매운", "국물"], "면"], ["짜장면", ["든든", "달콤"], "면"], ["짬뽕", ["얼큰", "매운", "국물"], "면"], ["탕수육", ["달콤", "술안주"], "돼지"], ["돈까스", ["고소", "든든"], "돼지"], ["카레", ["든든", "달콤"], "밥"], ["오므라이스", ["달콤", "든든"], "밥"], ["토마토 파스타", ["든든", "달콤"], "면"], ["샐러드", ["깔끔", "가벼움"], "채소"], ["샌드위치", ["가벼움", "깔끔"], "빵"], ["김밥", ["가벼움", "든든"], "밥"], ["라면", ["얼큰", "국물"], "면"], ["우동", ["담백", "국물"], "면"], ["햄버거", ["든든", "고소"], "빵"], ["피자", ["고소", "술안주"], "빵"], ["떡국", ["담백", "국물"], "떡"], ["전복죽", ["담백", "가벼움"], "해물"], ["들깨칼국수", ["고소", "담백", "국물"], "면"]];
+/* 추가 메뉴: "이름|태그|재료" */
+FM.push(...`추어탕|얼큰 국물 든든|해물;청국장|담백 국물|채소;매운탕|얼큰 국물 술안주|해물;미역국|담백 국물|소;만둣국|담백 국물 든든|돼지 밀
+잔치국수|담백 국물 가벼움|면 밀 해물;비빔국수|매운 시원|면 밀;쫄면|매운 시원|면 밀;라멘|국물 고소 든든|면 밀 돼지;볶음우동|고소 든든|면 밀 해물
+제육덮밥|매운 든든|돼지 밥;불고기덮밥|달콤 든든|소 밥;연어덮밥|깔끔 가벼움|해물 밥;규동|달콤 든든|소 밥;마파두부밥|매운 든든|돼지 밥;새우볶음밥|고소 든든|해물 밥 계란
+불고기|달콤 든든|소;돼지갈비|달콤 든든 술안주|돼지;스테이크|고소 든든|소;오리주물럭|매운 술안주 든든|오리;닭발|매운 술안주|닭;깐풍기|매운 달콤 술안주|닭 밀;마라샹궈|매운 술안주|소
+장어구이|고소 든든|해물;아귀찜|매운 술안주 든든|해물;조개구이|깔끔 술안주|해물;고등어구이|담백 든든|해물
+순대|든든 술안주|돼지;만두|고소 든든|돼지 밀;월남쌈|깔끔 가벼움|채소 해물;포케|깔끔 가벼움|해물 밥;토스트|가벼움 달콤|빵 밀 계란`.split(/[;\n]/).map(t=>{const[n,g,c]=t.split("|");return[n,g.split(" "),c]}));
+FM.push(...`마라우육면|얼큰 매운 국물 든든|소 면 밀
+마라비빔면|매운 든든|면 밀 견과
+마라룽샤|매운 술안주|해물
+꿔바로우|달콤 고소 술안주|돼지 밀
+유린기|깔끔 고소 술안주|닭 밀
+양장피|시원 깔끔 술안주|해물 돼지
+멘보샤|고소 술안주|해물 빵 밀
+딤섬|담백 가벼움|돼지 해물 밀
+중화비빔밥|얼큰 매운 든든|밥 해물 돼지
+가츠동|달콤 든든|돼지 밥 밀 계란
+텐동|고소 든든|해물 밥 밀
+오코노미야키|고소 달콤 술안주|해물 밀 계란
+야키토리|고소 술안주|닭
+스키야키|달콤 국물 든든 술안주|소 계란
+밀푀유나베|담백 깔끔 국물 든든|소
+리조또|고소 든든|밥 우유
+감바스|고소 술안주|해물 빵 밀
+라자냐|고소 든든|소 면 밀 우유
+타코|매운 가벼움 술안주|소 빵
+부리또|든든 매운|소 밥 밀
+팟타이|달콤 고소 든든|면 해물 견과 계란
+나시고렝|매운 든든|밥 해물 계란
+분짜|깔끔 시원 든든|돼지 면
+똠얌꿍|얼큰 매운 국물|해물
+반미|깔끔 가벼움|돼지 빵 밀
+물회|시원 깔끔 매운 술안주|해물
+육회|깔끔 담백 술안주|소 계란
+도토리묵무침|깔끔 시원 가벼움 술안주|채소
+김치말이국수|시원 깔끔 가벼움|면 밀
+열무국수|시원 깔끔|면 밀
+밀면|시원 깔끔|면 밀 소
+낙곱새|얼큰 매운 술안주 든든|해물 소
+갈치조림|매운 든든|해물
+코다리조림|매운 달콤 든든|해물
+쌈밥|담백 깔끔 든든|밥 채소 돼지
+보리밥|담백 깔끔 든든|밥 채소
+콩나물불고기|매운 든든|돼지
+오리백숙|담백 국물 든든|오리
+닭꼬치|달콤 고소 술안주|닭
+와플|달콤 가벼움|밀 계란 우유
+호두과자|달콤 고소 가벼움|밀 계란 견과
+붕어빵|달콤 가벼움|밀
+호떡|달콤 고소|밀 견과
+계란빵|고소 달콤 든든|밀 계란
+타코야키|고소 가벼움|해물 밀 계란
+핫도그|고소 든든|돼지 밀
+츄러스|달콤 고소|밀
+도넛|달콤|밀 우유 계란
+마카롱|달콤 가벼움|계란 우유 견과
+케이크|달콤|밀 계란 우유
+쿠키|달콤 고소 가벼움|밀 계란 우유
+크레페|달콤 가벼움|밀 계란 우유
+약과|달콤 고소|밀
+아이스크림|달콤 시원 가벼움|우유
+빙수|달콤 시원|우유
+탕후루|달콤 시원 가벼움|과일
+과일컵|깔끔 시원 가벼움|과일
+요거트볼|깔끔 시원 가벼움|우유 과일 견과
+군고구마|달콤 담백 든든|채소
+옥수수|담백 고소 가벼움|채소
+떡꼬치|매운 달콤|떡
+소떡소떡|달콤 매운 든든|돼지 떡
+닭강정|달콤 매운 든든|닭 밀
+감자튀김|고소 가벼움|채소
+나초|고소 가벼움|우유
+어묵꼬치|담백 국물 가벼움|해물 밀`.split("\n").map(t=>{const[n,g,c]=t.split("|");return[n,g.split(" "),c]}));
+const SNACK="와플 호두과자 붕어빵 호떡 계란빵 타코야키 핫도그 츄러스 도넛 마카롱 케이크 쿠키 크레페 약과 아이스크림 빙수 탕후루 과일컵 요거트볼 군고구마 옥수수 떡꼬치 소떡소떡 닭강정 감자튀김 나초 어묵꼬치".split(" ");
+/* 갈래가 있는 메뉴: "이름|재료|태그(다를 때만)" */
+const VAR={"와플":"생크림 와플|밀 계란 우유;사과잼 와플|밀 계란 과일;크로플|밀 우유|달콤 고소 가벼움",
+"붕어빵":"팥 붕어빵|밀;슈크림 붕어빵|밀 우유 계란","호떡":"꿀호떡|밀;씨앗호떡|밀 견과","핫도그":"치즈 핫도그|밀 우유;감자 핫도그|돼지 밀",
+"케이크":"치즈케이크|밀 계란 우유;초코케이크|밀 계란 우유;딸기 생크림케이크|밀 계란 우유 과일",
+"빙수":"팥빙수|우유;망고빙수|우유 과일;인절미빙수|우유 떡","탕후루":"딸기 탕후루|과일;샤인머스캣 탕후루|과일",
+"마라샹궈":"소고기 마라샹궈|소;해물 마라샹궈|해물;버섯 마라샹궈|채소",
+"짜장면":"짜장면|면 밀 돼지;간짜장|면 밀 돼지;쟁반짜장|면 밀 해물","탕수육":"찹쌀 탕수육|돼지;사천 탕수육|돼지 밀|매운 달콤 술안주",
+"닭갈비":"철판 닭갈비|닭;치즈 닭갈비|닭 우유;숯불 닭갈비|닭","매운 갈비찜":"매운 소갈비찜|소;매운 돼지갈비찜|돼지",
+"보쌈":"마늘보쌈|돼지;굴보쌈|돼지 해물","회":"광어회|해물;연어회|해물;모둠회|해물","초밥":"연어초밥|해물 밥;모둠초밥|해물 밥;유부초밥|밥|달콤 가벼움",
+"김치찌개":"돼지고기 김치찌개|돼지;참치 김치찌개|해물;스팸 김치찌개|돼지",
+"된장찌개":"차돌 된장찌개|소;해물 된장찌개|해물;두부 된장찌개|채소","순두부찌개":"해물 순두부찌개|해물;고기 순두부찌개|돼지",
+"김치볶음밥":"스팸 김치볶음밥|돼지 밥;참치 김치볶음밥|해물 밥;삼겹 김치볶음밥|돼지 밥",
+"김밥":"야채김밥|밥;참치김밥|해물 밥;치즈김밥|밥 우유;돈까스김밥|돼지 밥 밀",
+"라면":"계란라면|면 밀 계란;치즈라면|면 밀 우유;해물라면|해물 면 밀;부대라면|돼지 면 밀|얼큰 국물 든든;짬뽕라면|해물 면 밀|얼큰 매운 국물 든든",
+"떡볶이":"국물 떡볶이|분식;로제 떡볶이|분식 우유;짜장 떡볶이|분식|달콤 든든",
+"치킨":"후라이드 치킨|닭 밀;양념 치킨|닭 밀|달콤 술안주 든든;간장 치킨|닭 밀|달콤 술안주 든든",
+"돈까스":"등심 돈까스|돼지 밀;치즈 돈까스|돼지 밀 우유;생선까스|해물 밀",
+"토마토 파스타":"토마토 파스타|면 밀;크림 파스타|면 밀 우유|고소 든든;알리오 올리오|면 밀|깔끔 고소",
+"피자":"페퍼로니 피자|돼지 빵 우유;불고기 피자|소 빵 우유;고구마 피자|빵 우유|달콤 고소",
+"햄버거":"불고기버거|소 빵;치킨버거|닭 빵;새우버거|해물 빵",
+"비빔밥":"돌솥비빔밥|밥;육회비빔밥|소 밥;산채비빔밥|밥 채소",
+"카레":"치킨 카레|닭 밥;돈까스 카레|돼지 밥 밀;야채 카레|밥 채소",
+"마라탕":"소고기 마라탕|면 소|얼큰 매운 국물 든든;해물 마라탕|면 해물|얼큰 매운 국물 든든",
+"짬뽕":"해물짬뽕|해물 면 밀;차돌짬뽕|소 면 밀|얼큰 매운 국물 든든",
+"닭발":"국물닭발|닭|얼큰 매운 국물 술안주 든든;직화 무뼈닭발|닭|매운 술안주",
+"곱창":"곱창전골|소|얼큰 국물 술안주 든든;소곱창구이|소",
+"어묵탕":"맑은 어묵탕|해물;얼큰 어묵탕|해물|얼큰 국물 술안주",
+"냉면":"물냉면|면;비빔냉면|면|매운 시원","칼국수":"바지락 칼국수|해물 면 밀;닭칼국수|닭 면 밀",
+"우동":"어묵우동|해물 면 밀;튀김우동|면 밀","제육볶음":"고추장 제육볶음|돼지;간장 제육볶음|돼지|달콤 든든 술안주",
+"삼겹살":"생삼겹살|돼지;대패삼겹살|돼지;고추장 삼겹살|돼지|매운 술안주 든든","족발":"족발|돼지;불족발|돼지|매운 술안주 든든;냉채족발|돼지|시원 술안주"};
+/* [이름, 태그, 재료, 묶음] — 같은 묶음은 주사위에 하나만 올라감 */
+const MENU=FM.flatMap(m=>VAR[m[0]]?VAR[m[0]].split(";").map(t=>{const[n,c,g]=t.split("|");return[n,g?g.split(" "):m[1],c,m[0]]}):[[m[0],m[1],m[2],m[0]]]);
+/* 대표 분류 외에 흔히 들어가는 재료 (제외 필터용) */
+const MORE={"해물":"짬뽕 마라탕 칼국수 수제비 우동 냉모밀 김치전 모듬전 된장찌개 부대찌개 김밥 라면 떡볶이","돼지":"짬뽕 짜장면 모듬전 김치볶음밥 샌드위치 햄버거 피자 카레 마라탕 라면","소":"떡국 햄버거 쌀국수 냉면 마라탕 카레 비빔밥 김밥 부대찌개 된장찌개","면":"부대찌개 떡볶이 닭갈비 찜닭 샤브샤브 골뱅이무침 감자탕","닭":"냉면 쌀국수 마라탕","밥":"해장국 순댓국 초밥 전복죽 오므라이스","밀":"칼국수 수제비 라면 우동 짜장면 짬뽕 파전 김치전 모듬전 돈까스 탕수육 치킨 피자 햄버거 샌드위치 토마토파스타 들깨칼국수 부대찌개 떡볶이","계란":"비빔밥 김밥 오므라이스 김치볶음밥 냉면 모듬전 파전 돈까스 라면 샌드위치","우유":"피자 햄버거 샌드위치 오므라이스"};
+const ALIAS={"해산물":"해물","새우":"해물","오징어":"해물","조개":"해물","돼지고기":"돼지","소고기":"소","쇠고기":"소","닭고기":"닭","밀가루":"밀","달걀":"계란","유제품":"우유","견과류":"견과","땅콩":"견과","호두":"견과"};
+const hay=m=>{const n=(m[3]||m[0]).replace(/ /g,"");return[m[0],m[0].replace(/ /g,""),...m[2].split(" "),...m[1],...Object.keys(MORE).filter(k=>MORE[k].split(" ").includes(n))]};
+function excluded(m,keys){const h=hay(m);return keys.some(k=>{k=ALIAS[k]||k;return h.includes(k)||(k.length>1&&h[1].includes(k.replace(/ /g,"")))})}
+/* 목록에 없는 메뉴는 점심·저녁 둘 다 */
+const ONLY={"점심":"콩나물국밥 해장국 김밥 샌드위치 샐러드 김치볶음밥 오므라이스 냉모밀 라면 비빔밥 토스트 잔치국수 포케 반미 열무국수 보리밥 쌈밥","저녁":"삼겹살 곱창 족발 보쌈 양꼬치 회 모듬전 파전 김치전 두부김치 골뱅이무침 감자탕 알탕 어묵탕 불닭 쭈꾸미볶음 낙지볶음 닭한마리 치킨 피자 매운갈비찜 매운탕 돼지갈비 오리주물럭 닭발 깐풍기 마라샹궈 장어구이 아귀찜 조개구이 스테이크 마라룽샤 야키토리 스키야키 감바스 육회 낙곱새 닭꼬치 오리백숙 양장피 멘보샤"};
+/* 야식은 목록에 있는 메뉴만 */
+const NIGHT="치킨 족발 보쌈 피자 라면 우동 떡볶이 김밥 햄버거 불닭 곱창 어묵탕 골뱅이무침 파전 김치전 두부김치 마라탕 양꼬치 닭발 순대 만두 토스트 부대찌개 감자탕 짬뽕 알탕 해장국 순댓국 물회 육회 도토리묵무침 김치말이국수 닭꼬치 마라룽샤 야키토리 감바스 낙곱새 꿔바로우";
+const fits=(m,t)=>t==="간식"?SNACK.includes(m[3]):!SNACK.includes(m[3])&&(!t||(t==="야식"?NIGHT.split(" ").includes(m[3]):!ONLY[t==="점심"?"저녁":"점심"].split(" ").includes(m[3].replace(/ /g,""))));
+const TASTE=["얼큰","매운","담백","깔끔","고소","달콤","시원"];
+const FT=["술안주","얼큰","매운","담백","깔끔","든든","가벼움","고소","달콤","시원"];
+const WX={"맑음":[],"비":["국물","고소","술안주"],"추움":["국물","얼큰","든든"],"눈":["국물","얼큰","술안주"],"더움":["시원","깔끔","가벼움"]};
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const saved=store.get("mc-set")||{};
+const tags=new Set(saved.tags||[]);let wx=saved.wx in WX?saved.wx:"맑음";
+try{$("fx").value=localStorage.getItem("mc-fx")||""}catch(e){}
+let meal=["점심","저녁","야식","간식"].includes(saved.meal)?saved.meal:"";
+const mine=Array.from({length:6},(_,i)=>String((saved.mine||[])[i]||""));
+const myList=()=>mine.map(v=>v.trim()).filter(Boolean);
+$("fill").checked=!!saved.fill;
+let faces=[],rolling=false,mem=0;
+const day=()=>new Date().toLocaleDateString("sv");
+const used=()=>{const o=store.get("mc-roll");return Math.max(mem,o&&o.d===day()?o.n:0)};
+/* 기본은 하루 2번, 설정에서 무제한으로 바꿀 수 있음 */
+let free=!!(store.get("mc-set")||{}).free;
+const left=()=>!free?Math.max(0,2-used()):Infinity;
+function dots(){if(free){$("left").replaceChildren(el("span","횟수 무제한"));return}const l=left();$("left").replaceChildren(el("span","오늘 "+l+"번 남음"),...[0,1].map(i=>{const d=el("i");if(i<l)d.className="on";return d}))}
+/* ---------- 3D 책상과 주사위 ---------- */
+const S=1.1,H=S/2,UP=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],NUM=[2,5,1,6,3,4]; /* 마주 보는 면의 합은 7 */
+let T=null;
+function canvasTex(w,h,draw){const c=document.createElement("canvas");c.width=w;c.height=h;draw(c.getContext("2d"),w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=8;return t}
+const faceTex=(n,bg)=>canvasTex(512,512,x=>{x.scale(2,2);x.fillStyle=bg;x.fillRect(0,0,256,256);x.font="900 132px 'Black Han Sans',system-ui,sans-serif";x.textAlign="center";x.textBaseline="middle";
+ x.fillStyle="#ffffff";x.fillText(n,128,139);x.fillStyle=n===1?"#b8301f":"#2a1510";x.fillText(n,128,135);if(n===6)x.fillRect(100,204,56,10)});
+const seeded=n=>()=>(n=(n*16807)%2147483647)/2147483647;
+const woodTex=(seed,l)=>canvasTex(1024,1024,x=>{const rnd=seeded(seed);
+ for(let i=0;i<6;i++){const px=i*1024/6,w=1024/6;x.fillStyle="hsl("+(33+rnd()*3)+",56%,"+(l+rnd()*5)+"%)";x.fillRect(px,0,w,1024);
+  for(let k=0;k<70;k++){let gx=px+rnd()*w;x.strokeStyle=rnd()<.7?"rgba(150,95,40,"+(.05+rnd()*.14)+")":"rgba(255,245,220,"+rnd()*.3+")";x.lineWidth=.5+rnd()*2.5;x.beginPath();x.moveTo(gx,0);
+   for(let y=0;y<=1024;y+=128){const nx=Math.min(px+w-2,Math.max(px+2,gx+(rnd()-.5)*14));x.quadraticCurveTo(gx,y-64,nx,y);gx=nx}x.stroke()}
+  x.fillStyle="rgba(140,90,40,.3)";x.fillRect(px,0,3,1024)}});
+const WALL=.8,THICK=.3;
+/* 안쪽 크기 w×d 의 나무 상자 */
+function makeBox(w,d){const g=new THREE.Group();
+ const base=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshStandardMaterial({map:woodTex(7,70),roughness:.75}));base.rotation.x=-Math.PI/2;base.receiveShadow=true;g.add(base);
+ const side=new THREE.MeshStandardMaterial({color:0xb9814a,roughness:.55}),rim=new THREE.MeshStandardMaterial({color:0xd9a56a,roughness:.45});
+ for(const[bw,bd,x,z]of[[w+THICK*2,THICK,0,-(d+THICK)/2],[w+THICK*2,THICK,0,(d+THICK)/2],[THICK,d,-(w+THICK)/2,0],[THICK,d,(w+THICK)/2,0]]){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(bw,WALL,bd),[side,side,rim,side,side,side]);m.position.set(x,WALL/2,z);m.castShadow=m.receiveShadow=true;g.add(m)}
+ return g}
+function roundedBox(){const g=new THREE.BoxGeometry(S,S,S,28,28,28),R=S*.18,k=H-R,P=g.attributes.position,N=g.attributes.normal,v=new THREE.Vector3(),c=new THREE.Vector3();
+ for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);c.set(Math.max(-k,Math.min(k,v.x)),Math.max(-k,Math.min(k,v.y)),Math.max(-k,Math.min(k,v.z)));v.sub(c).normalize();N.setXYZ(i,v.x,v.y,v.z);v.multiplyScalar(R).add(c);P.setXYZ(i,v.x,v.y,v.z)}return g}
+function init3d(){
+ const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;$("stage").append(R.domElement);
+ const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(38,1,1,80);cam.position.set(0,15,7.5);cam.lookAt(0,0,0);
+ scene.add(new THREE.HemisphereLight(0xfff4e2,0xc79a6a,.54));
+ const sun=new THREE.DirectionalLight(0xfff0d8,.54);sun.position.set(-6,13,3);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.radius=4;
+ Object.assign(sun.shadow.camera,{left:-10,right:10,top:12,bottom:-12,near:1,far:40});sun.shadow.camera.updateProjectionMatrix();scene.add(sun);
+ const floor=new THREE.Mesh(new THREE.PlaneGeometry(60,60),new THREE.MeshStandardMaterial({color:0xf3e3c6,roughness:.95}));floor.rotation.x=-Math.PI/2;floor.position.y=-.02;floor.receiveShadow=true;scene.add(floor);
+ let desk=null,size=[5,8,0];
+ const placeDesk=()=>{if(desk){scene.remove(desk);desk.traverse(o=>{if(o.geometry)o.geometry.dispose();[].concat(o.material||[]).forEach(m=>{m.map&&m.map.dispose();m.dispose()})})}desk=makeBox(size[0],size[1]);desk.position.z=size[2];scene.add(desk)};
+ /* 바닥에 닿은 부분의 짙은 그림자 */
+ const blob=new THREE.Mesh(new THREE.PlaneGeometry(S*1.7,S*1.7),new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,map:canvasTex(128,128,x=>{const g=x.createRadialGradient(64,64,22,64,64,62);g.addColorStop(0,"rgba(90,50,15,.42)");g.addColorStop(1,"rgba(90,50,15,0)");x.fillStyle=g;x.fillRect(0,0,128,128)})}));
+ blob.rotation.x=-Math.PI/2;blob.position.y=.01;scene.add(blob);
+ const mats=NUM.map(n=>new THREE.MeshStandardMaterial({map:faceTex(n,"#fbf3e2"),roughness:.38}));
+ const gold=NUM.map(n=>new THREE.MeshStandardMaterial({map:faceTex(n,"#ffc53d"),roughness:.38}));
+ const die=new THREE.Mesh(roundedBox(),mats.slice());die.castShadow=true;die.position.set(0,H,0);
+ die.quaternion.setFromEuler(new THREE.Euler(0,-.45,0));scene.add(die);
+ const box={x:2.5,top:-4,bottom:2.5,start:8};
+ /* 카메라: k=0 전체 책상, k=1 주사위 확대 */
+ const OFF=new THREE.Vector3(0,15,7.5),focus=new THREE.Vector3();let zoom=0;
+ const view=k=>{zoom=k;const t=focus.clone().multiplyScalar(k);cam.position.copy(OFF).multiplyScalar(1-.66*k).add(t);cam.lookAt(t);cam.updateMatrixWorld()};
+ const aim=()=>focus.set(die.position.x,H,die.position.z+.32);
+ const draw=()=>{blob.position.x=die.position.x;blob.position.z=die.position.z;const h=Math.max(0,die.position.y-H);blob.material.opacity=Math.max(0,1-h/3);blob.scale.setScalar(1+h*.12);R.render(scene,cam)};
+ const onPlane=(px,py,y,W,Hh)=>{const ray=new THREE.Raycaster();ray.setFromCamera({x:px/W*2-1,y:1-py/Hh*2},cam);return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-y),new THREE.Vector3())};
+ const resize=()=>{const W=$("app").clientWidth,Hh=$("app").clientHeight;R.setSize(W,Hh);cam.aspect=W/Hh;cam.updateProjectionMatrix();view(0);
+  /* 상자는 제목 아래부터 결과 글자 위까지 */
+  const far=onPlane(W/2,62,WALL,W,Hh).z+THICK,near=onPlane(W/2,Hh-172,WALL,W,Hh).z-THICK,hw=onPlane(W-7,Hh-172,WALL,W,Hh).x-THICK;
+  size=[hw*2,near-far,(near+far)/2];placeDesk();
+  box.x=hw;box.top=far;box.bottom=near;box.start=onPlane(W/2,Hh+110,5,W,Hh).z;
+  die.position.x=Math.max(-box.x+H*1.3,Math.min(box.x-H*1.3,die.position.x));die.position.z=Math.max(box.top+H,Math.min(box.bottom-H,die.position.z));draw()};
+ addEventListener("resize",resize);resize();
+ if(document.fonts)document.fonts.load("900 100px 'Black Han Sans'").then(()=>{NUM.forEach((n,i)=>{mats[i].map=faceTex(n,"#fbf3e2");gold[i].map=faceTex(n,"#ffc53d")});placeDesk();draw()}).catch(()=>{});
+ return{die,mats,gold,box,draw,view,aim,get zoom(){return zoom}};
+}
+/* 던지기를 미리 계산해서 궤적과 윗면을 얻는다 */
+function simulate(vx,vz){
+ const {box}=T,C=CANNON,w=new C.World();w.gravity.set(0,-45,0);w.solver.iterations=20;
+ const m=new C.Material();w.addContactMaterial(new C.ContactMaterial(m,m,{friction:.32,restitution:.42}));
+ const wm=new C.Material();w.addContactMaterial(new C.ContactMaterial(m,wm,{friction:.15,restitution:.75}));
+ const walls=[];
+ const wall=(x,y,z,ax,ang,flr)=>{const b=new C.Body({mass:0,material:flr?m:wm});if(!flr)walls.push(b);b.addShape(new C.Plane());b.position.set(x,y,z);b.quaternion.setFromAxisAngle(new C.Vec3(...ax),ang);w.addBody(b)};
+ const P=Math.PI/2;wall(0,0,0,[1,0,0],-P,true);wall(-box.x,0,0,[0,1,0],P);wall(box.x,0,0,[0,1,0],-P);wall(0,0,box.top,[0,1,0],0);let closed=false;
+ const b=new C.Body({mass:1,material:m,shape:new C.Box(new C.Vec3(H,H,H))});b.angularDamping=.12;b.linearDamping=.08;
+ const rnd=a=>(Math.random()*2-1)*a;
+ b.position.set(rnd(box.x*.25),5,box.start);const u=Math.random(),v=2*Math.PI*Math.random(),z=2*Math.PI*Math.random(),m1=Math.sqrt(1-u),m2=Math.sqrt(u);b.quaternion.set(m1*Math.sin(v),m1*Math.cos(v),m2*Math.sin(z),m2*Math.cos(z));
+ const lat=(Math.random()<.5?-1:1)*(5+Math.random()*5);
+ b.velocity.set(vx*.7+lat,3+Math.random()*3,-((box.start-box.bottom+4)/.5+Math.max(0,-vz-9)*.6)+rnd(2));b.angularVelocity.set(-8-Math.random()*10,rnd(10),rnd(12));w.addBody(b);
+ const path=[],hits=[];let calm=0;
+ b.addEventListener("collide",e=>{if(walls.includes(e.body)&&b.velocity.norm()>3&&path.length-(hits.length?hits[hits.length-1]:-9)>6)hits.push(path.length)});
+ for(let f=0;f<420&&calm<12;f++){w.step(1/120);w.step(1/120);if(!closed&&b.position.z<box.bottom-H*1.15){closed=true;wall(0,0,box.bottom,[0,1,0],Math.PI)}path.push([b.position.x,b.position.y,b.position.z,b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w]);
+  calm=b.velocity.norm()<.12&&b.angularVelocity.norm()<.2?calm+1:0}
+ const q=new THREE.Quaternion(...path[path.length-1].slice(3));
+ const ys=UP.map(u=>new THREE.Vector3(...u).applyQuaternion(q).y),side=ys.indexOf(Math.max(...ys));
+ return{path,side,hits,flat:ys[side]>.99&&calm>=12&&closed&&b.position.y<H*1.1&&hits.length>=2};
+}
+function paint(){if(!T)return;T.die.material=T.mats.slice();T.view(0);T.draw()}
+function build(){
+ const ex=$("fx").value.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
+ $("links").replaceChildren();
+ const own=mine.map(v=>v.trim()),bare=v=>v.replace(/ /g,"");
+ /* 직접 적은 메뉴와 겹치는 추천은 뺌 (예: 제육 ↔ 제육볶음) */
+ const same=n=>own.some(v=>v&&(bare(v)===bare(n)||(v.length>1&&bare(n).includes(bare(v)))));
+ /* 담백·깔끔을 고르고 얼큰·매운은 안 골랐으면 자극적인 메뉴는 뺌 */
+ const mild=(tags.has("담백")||tags.has("깔끔"))&&!tags.has("얼큰")&&!tags.has("매운");
+/* 맛 태그(하나 이상)와 술안주는 필수, 든든·가벼움은 우선순위 */
+ const want=[...tags].filter(t=>TASTE.includes(t));
+ const ok=m=>(!want.length||m[1].some(t=>want.includes(t)))&&(!tags.has("술안주")||m[1].includes("술안주"))&&(!tags.size||m[1].some(t=>tags.has(t)));
+ const pool=MENU.filter(m=>ok(m)&&fits(m,meal)&&!excluded(m,ex)&&!same(m[0])&&!(mild&&(m[1].includes("얼큰")||m[1].includes("매운"))));
+ /* 적은 메뉴가 없거나 체크했을 때만 추천으로 채움 */
+ const fill=$("fill").checked||!own.some(Boolean);
+ const score=m=>m[1].filter(t=>tags.has(t)).length;
+ const w=m=>Math.max(1,score(m))**2*(1+.4*m[1].filter(t=>WX[wx].includes(t)).length)/pool.filter(o=>o[3]===m[3]).length;
+ /* 태그가 많이 맞는 메뉴부터 */
+ const draw1=()=>{if(!pool.length)return null;let c=[];for(let k=tags.size;k>=0&&!c.length;k--)c=pool.filter(m=>score(m)>=k);
+  const ws=c.map(w);let r=Math.random()*ws.reduce((a,b)=>a+b,0),i=0;while(i<c.length-1&&r>=ws[i]){r-=ws[i];i++}
+  const got=c[i];for(let j=pool.length-1;j>=0;j--)if(pool[j][3]===got[3])pool.splice(j,1);return got};
+ faces=own.map(v=>v?[v,[],""]:fill?draw1():null);
+ paint();
+ const n=faces.filter(Boolean).length;
+ $("msg").textContent=!n?"조건에 맞는 메뉴가 없어요. 태그를 줄여주세요.":!left()?"오늘은 2번 다 던졌어요. 내일 만나요!":fill&&n<6?"딱 맞는 메뉴 "+n+"개 중에서 골라요":hint();
+}
+function showResult(name,no){
+ const q=encodeURIComponent(name);
+ $("msg").replaceChildren(no?no+"번! 오늘의 메뉴":"오늘의 메뉴",el("b",name));
+ const found=MENU.find(m=>m[0]===name);if(found)$("msg").append(el("small",found[1].join(" · ")));
+ $("links").replaceChildren(...[["레시피","https://www.youtube.com/results?search_query="+q+"+%EB%A0%88%EC%8B%9C%ED%94%BC"],["네이버지도","https://map.naver.com/p/search/"+q],["카카오맵","https://map.kakao.com/?q="+q]].map(([t,u])=>{const a=el("a",t);a.href=u;a.target="_blank";a.rel="noopener";return a}));
+}
+function roll(vx=0,vz=-9){
+ if(rolling||!faces.some(Boolean))return;
+ if(left()<=0){$("msg").textContent="오늘은 2번 다 던졌어요. 내일 만나요!";if(last())showDone();return}
+ let sim=null;
+ if(T){/* 메뉴가 있는 번호가 위로 오는 던지기만 사용 */
+  for(let i=0;i<200;i++){sim=simulate(vx,vz);if(sim.flat&&faces[NUM[sim.side]-1])break}}
+ rolling=true;$("open").disabled=true;
+ /* 무제한으로 던진 것은 하루 2번에서 빼지 않음 */
+ const n=used()+(free?0:1);mem=n;
+ /* 면 번호가 곧 메뉴 번호 */
+ const nums=faces.map((m,i)=>m?i+1:0).filter(Boolean);
+ const no=sim?NUM[sim.side]:nums[Math.random()*nums.length|0],name=(faces[no-1]||faces[nums[0]-1])[0];
+ store.set("mc-roll",{d:day(),n,last:name});dots();
+ $("links").replaceChildren();$("msg").textContent="데굴데굴…";
+ const finish=()=>{rolling=false;$("open").disabled=false};
+ if(!T){showResult(name,no);finish();return}
+ const d=T.die,set=a=>{d.position.set(a[0],a[1],a[2]);d.quaternion.set(a[3],a[4],a[5],a[6])};
+ const light=()=>{const a=T.mats.slice();a[sim.side]=T.gold[sim.side];d.material=a};
+ d.material=T.mats.slice();
+ if(matchMedia("(prefers-reduced-motion:reduce)").matches){set(sim.path[sim.path.length-1]);light();T.aim();T.view(1);T.draw();showResult(name,no);finish();return}
+ const p0=d.position.clone(),q0=d.quaternion.clone(),first=sim.path[0],p1=new THREE.Vector3(...first.slice(0,3)),q1=new THREE.Quaternion(...first.slice(3)),z0=T.zoom;
+ const PICK=280,ZOOM=750;let t0=null,hit=0,end=null;
+ const ease=k=>k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;
+ const step=t=>{if(t0===null)t0=t;const e=t-t0;
+  if(e<PICK){const k=ease(e/PICK);d.position.lerpVectors(p0,p1,k);d.quaternion.copy(q0).slerp(q1,k);T.view(z0*(1-k));T.draw();return requestAnimationFrame(step)}
+  T.view(0);
+  const i=Math.max(0,Math.min(sim.path.length-1,Math.floor((e-PICK)*.06)));set(sim.path[i]);
+  /* 벽에 부딪힐 때마다 진동 */
+  if(hit<sim.hits.length&&i>=sim.hits[hit]){hit++;try{navigator.vibrate&&navigator.vibrate(20)}catch(x){}}
+  if(i<sim.path.length-1){T.draw();return requestAnimationFrame(step)}
+  /* 멈추면 결과를 띄우며 확대 */
+  if(end===null){end=t;light();T.aim();showResult(name,no)}
+  const k=Math.min(1,(t-end)/ZOOM);T.view(ease(k));T.draw();k<1?requestAnimationFrame(step):finish()};
+ requestAnimationFrame(step);
+}
+const showDone=()=>{showResult(last());$("msg").firstChild.textContent="오늘 2번 다 던졌어요. 마지막 메뉴"};
+const last=()=>{const o=store.get("mc-roll");return o&&o.d===day()?o.last:null};
+function summary(){const only=myList();if(only.length&&!$("fill").checked){$("sum").textContent=only.join(", ")+" 중에서";return}const x=$("fx").value.trim();const own=myList();$("sum").textContent=[own.length?own.join(", ")+($("fill").checked?" + 추천":" 중에서"):"",meal,tags.size?[...tags].join(", "):"기분 상관없음",region&&region!=="here"?region+" "+wx:wx,x?"제외 "+x:""].filter(Boolean).join(" · ")}
+$("mi").replaceChildren(...mine.map((v,i)=>{const l=el("label",(i+1)+"번"),n=el("input");n.value=v;n.maxLength=20;n.placeholder=["예: 제육볶음","예: 돈까스"][i]||"";n.oninput=()=>mine[i]=n.value;l.append(n);return l}));
+const pressLm=()=>[...$("lm").children].forEach(c=>c.setAttribute("aria-pressed",(c.dataset.f==="1")===free));
+$("lm").replaceChildren(...[["","하루 2번"],["1","무제한"]].map(([v,t])=>{const b=el("button",t);b.dataset.f=v;b.onclick=()=>{free=v==="1";pressLm()};return b}));
+pressLm();
+$("ft").replaceChildren(...FT.map(t=>{const b=el("button",t);b.setAttribute("aria-pressed",tags.has(t));b.onclick=()=>{tags.has(t)?tags.delete(t):tags.add(t);b.setAttribute("aria-pressed",tags.has(t))};return b}));
+$("fm").replaceChildren(...["점심","저녁","야식","간식"].map(t=>{const b=el("button",t);b.setAttribute("aria-pressed",t===meal);b.onclick=()=>{meal=meal===t?"":t;[...$("fm").children].forEach(c=>c.setAttribute("aria-pressed",c.textContent===meal))};return b}));
+$("fw").replaceChildren(...Object.keys(WX).map(w=>{const b=el("button",w);b.setAttribute("aria-pressed",w===wx);b.onclick=()=>{wx=w;[...$("fw").children].forEach(c=>c.setAttribute("aria-pressed",c===b))};return b}));
+const isOpen=()=>$("sheet").classList.contains("show");
+const snap=()=>JSON.stringify([[...tags].sort(),wx,meal,$("fx").value.trim(),mine.map(v=>v.trim()),$("fill").checked,free]);
+let before="";
+function sheet(o){if(o){before=snap();$("sheet").scrollTop=0}["sheet","veil"].forEach(i=>$(i).classList.toggle("show",o));$("sheet").inert=!o;(o?$("sheet"):$("open")).focus({preventScroll:true})}
+$("sheet").inert=true;
+/* ---------- 날씨 자동 (Open-Meteo, 키 없음, 비상업용 무료) ---------- */
+const RG={"서울":[37.57,126.98],"인천":[37.46,126.71],"수원":[37.26,127.03],"춘천":[37.88,127.73],"강릉":[37.75,128.88],"세종":[36.48,127.29],"대전":[36.35,127.38],"청주":[36.64,127.49],"홍성":[36.60,126.66],"전주":[35.82,127.15],"광주":[35.16,126.85],"목포":[34.81,126.39],"대구":[35.87,128.60],"안동":[36.57,128.73],"부산":[35.18,129.08],"울산":[35.54,129.31],"창원":[35.23,128.68],"제주":[33.50,126.53]};
+let region=saved.region==="here"||saved.region in RG?saved.region:"",req=0,live=false;
+const API="https://api.open-meteo.com/v1/forecast?current=temperature_2m,precipitation,weather_code";
+const toWx=c=>{const k=c.weather_code,t=c.temperature_2m;
+ if((k>=71&&k<=77)||k===85||k===86)return"눈";
+ if(c.precipitation>0||(k>=51&&k<=67)||(k>=80&&k<=82)||k>=95)return"비";
+ return t<=5?"추움":t>=28?"더움":"맑음"};
+const pressWx=()=>[...$("fw").children].forEach(c=>c.setAttribute("aria-pressed",c.textContent===wx));
+function manual(t){req++;region="";$("rg").value="";$("ws").textContent=t||""}
+async function load(id,lat,lon,name){
+ try{const res=await fetch(API+"&latitude="+lat+"&longitude="+lon);if(!res.ok)throw 0;const c=(await res.json()).current;
+  if(id!==req)return; /* 그사이 다른 지역을 고름 */
+  const prev=wx;wx=toWx(c);pressWx();$("ws").textContent=name+" 지금 "+Math.round(c.temperature_2m)+"°, "+wx+".";
+  if(!isOpen()){summary();if(prev!==wx&&!rolling)build()}
+ }catch(e){if(id===req)manual("날씨를 못 가져왔어요. 직접 골라주세요.")}
+}
+function getWx(){
+ const id=++req;if(!region){$("ws").textContent="";return}
+ $("ws").textContent="날씨 확인 중…";
+ if(region!=="here")return load(id,...RG[region],region);
+ const fail=()=>{if(id===req)manual("위치를 쓸 수 없어요. 지역을 골라주세요.")};
+ if(!navigator.geolocation)return fail();
+ /* 위치는 소수 둘째 자리(약 1km)까지만 보냄 */
+ navigator.geolocation.getCurrentPosition(g=>{if(id===req)load(id,g.coords.latitude.toFixed(2),g.coords.longitude.toFixed(2),"현재 위치")},fail,{timeout:8000,maximumAge:600000});
+}
+$("rg").replaceChildren(...[["","직접 고르기"],["here","현재 위치"],...Object.keys(RG).map(k=>[k,k])].map(([v,t])=>{const o=el("option",t);o.value=v;return o}));
+$("rg").value=region;
+$("rg").onchange=()=>{region=$("rg").value;getWx()};
+[...$("fw").children].forEach(b=>b.addEventListener("click",()=>manual()));
+/* 앱을 다시 열 때마다 저장한 지역의 날씨를 갱신 */
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&live&&region&&!$("links").children.length)getWx()});
+/* ---------- 흔들어서 던지기 ---------- */
+let shake=false,prevA=null,peak=0,quiet=0;
+const needAsk=()=>window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==="function";
+const hint=()=>shake?"눌러서 던지거나 휴대폰을 흔들어요":"눌러서 던지거나 위로 쓸어 올려요";
+function onMotion(e){const a=e.accelerationIncludingGravity;if(!a||a.x===null)return;
+ const p=prevA;prevA=[a.x,a.y,a.z];if(!p)return;
+ if(Math.abs(a.x-p[0])+Math.abs(a.y-p[1])+Math.abs(a.z-p[2])<22)return;
+ const now=Date.now();if(rolling||isOpen()){quiet=now+1200;return}
+ /* 짧은 시간에 두 번 크게 움직여야 던짐 */
+ if(now<quiet)return;if(now-peak<600&&now-peak>60){quiet=now+3500;peak=0;roll()}else if(now-peak>=600)peak=now}
+function setShake(on){shake=on;prevA=null;$("sb").setAttribute("aria-pressed",on);removeEventListener("devicemotion",onMotion);if(on)addEventListener("devicemotion",onMotion);
+ if(!rolling&&!$("links").children.length&&faces.length&&left())$("msg").textContent=hint()}
+$("sb").onclick=async()=>{if(shake){setShake(false);saveShake();$("sm").textContent="";return}
+ try{if(needAsk()&&await DeviceMotionEvent.requestPermission()!=="granted")throw 0;setShake(true);saveShake();$("sm").textContent="켰어요. 설정창을 닫고 흔들어 보세요."}
+ catch(e){$("sm").textContent="동작 센서 권한이 없어 켤 수 없어요."}};
+const saveShake=()=>{try{localStorage.setItem("mc-shake",shake?"1":"")}catch(e){}};
+/* 외부 연결이 막힌 곳(클로드 아티팩트 등)에서는 지역 선택을 숨김 */
+fetch(API+"&latitude=0&longitude=0").then(r=>{if(!r.ok)throw 0;live=true;$("auto").hidden=false;
+ /* 흔들기는 배포한 주소의 휴대폰에서만. 아이폰은 열 때마다 버튼을 눌러 허용 */
+ if(window.DeviceMotionEvent&&matchMedia("(pointer:coarse)").matches){$("sh").hidden=false;let on="";try{on=localStorage.getItem("mc-shake")}catch(e){}if(on&&!needAsk())setShake(true)}if(region)getWx()}).catch(()=>{$("off").hidden=false});
+/* 설정창은 어떻게 닫아도 바로 반영 */
+function apply(){store.set("mc-set",{tags:[...tags],wx,meal,region,mine,fill:$("fill").checked,free});try{localStorage.setItem("mc-fx",$("fx").value)}catch(e){}const changed=snap()!==before;sheet(false);summary();dots();if(changed)build()}
+$("open").onclick=()=>sheet(true);$("done").onclick=apply;$("veil").onclick=apply;$("x").onclick=apply;
+/* 손잡이를 아래로 끌면 닫힘 */
+let drag=null;
+$("grab").onpointerdown=e=>{if(e.target.closest("#x"))return;drag={y:e.clientY,d:0};$("grab").setPointerCapture(e.pointerId);$("sheet").style.transition="none"};
+$("grab").onpointermove=e=>{if(!drag)return;drag.d=Math.max(0,e.clientY-drag.y);$("sheet").style.transform="translateY("+drag.d+"px)"};
+$("grab").onpointerup=$("grab").onpointercancel=()=>{if(!drag)return;const d=drag.d;drag=null;$("sheet").style.transition=$("sheet").style.transform="";if(d>80)apply()};
+addEventListener("keydown",e=>{if(e.key==="Escape"&&isOpen())apply()});
+/* 쓸어 올리면 그 방향과 세기로 던진다 */
+let down=null;
+$("stage").onpointerdown=e=>{down=[e.clientX,e.clientY];$("stage").setPointerCapture(e.pointerId)};
+$("stage").onpointerup=e=>{if(!down)return;const dx=e.clientX-down[0],dy=e.clientY-down[1];down=null;
+ if(Math.hypot(dx,dy)<24)roll();else roll(Math.max(-10,Math.min(10,dx/14)),-Math.max(5,Math.min(15,Math.abs(dy)/16)))};
+$("stage").onpointercancel=()=>down=null;
+$("stage").onclick=e=>{if(e.detail===0)roll()};
+try{if(window.THREE&&window.CANNON)T=init3d()}catch(e){T=null}
+build();summary();dots();if(last()&&!left())showDone();
+</script></body></html>
